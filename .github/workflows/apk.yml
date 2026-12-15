@@ -19,16 +19,15 @@ jobs:
           node-version: '20'
       - name: Preparar Catalogo
         run: |
-          echo "VERSION 3 - CATALOGO"
+          echo "VERSION 4 - CATALOGO"
           ls -la catalogo-apk/
           python3 - << 'PY'
-          import pathlib, shutil, os
+          import pathlib, shutil
           src = pathlib.Path("catalogo-apk")
           www = src / "www"
           if www.exists():
               shutil.rmtree(www)
           www.mkdir()
-          # Copiar TODO menos android, www, .github
           for item in src.iterdir():
               if item.name in ("android", "www", ".github"):
                   continue
@@ -39,16 +38,12 @@ jobs:
           print("Copiado a www:")
           for f in sorted(www.iterdir()):
               print(" -", f.name)
-          # Si no hay index.html, usar plataforma.html como index
           if not (www / "index.html").exists():
               if (www / "plataforma.html").exists():
                   shutil.copy2(www / "plataforma.html", www / "index.html")
                   print("plataforma.html -> index.html OK")
               else:
                   (www / "index.html").write_text("<h1>Catalogo de Ventas</h1>")
-                  print("No habia entrada, se creo index basico")
-          else:
-              print("index.html ya existe OK")
           PY
           ls -lh catalogo-apk/www/index.html
           cd catalogo-apk
@@ -56,11 +51,30 @@ jobs:
           cat capacitor.config.json
           npm install -g @capacitor/cli
           npm install @capacitor/core @capacitor/cli @capacitor/android
-          if [ ! -d android ]; then npx cap add android; fi
+          echo "=== ANDROID ANTES ==="
+          ls -la android/ 2>/dev/null || echo "no hay android"
+          ls -la android/app/ 2>/dev/null || echo "no hay android/app"
+          if [ ! -f android/app/build.gradle ] && [ ! -f android/app/build.gradle.kts ]; then
+            echo "Android incompleto, recreando..."
+            rm -rf android
+            npx cap add android
+          fi
           npx cap sync android
+          echo "=== ANDROID DESPUES ==="
+          ls -la android/app/
       - name: Firma fija
         run: |
           cd catalogo-apk
+          echo "=== VERIFICAR GRADLE ==="
+          ls -la android/app/
+          # Si todavia no hay gradle, recrear android de nuevo
+          if [ ! -f android/app/build.gradle ] && [ ! -f android/app/build.gradle.kts ]; then
+            echo "Gradle no existe, recreando android..."
+            rm -rf android
+            npx cap add android
+            npx cap sync android
+            ls -la android/app/
+          fi
           if [ ! -f android/debug.keystore ]; then
             keytool -genkeypair -v -keystore android/debug.keystore -storepass catalogo123 -alias catalogo -keypass catalogo123 -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Catalogo, OU=Catalogo, O=Catalogo, C=PY"
             git config user.name "github-actions"
@@ -77,6 +91,11 @@ jobs:
               gradle = pathlib.Path("android/app/build.gradle.kts"); is_kts = True
           elif pathlib.Path("android/app/build.gradle").exists():
               gradle = pathlib.Path("android/app/build.gradle")
+          if gradle is None:
+              print("ERROR: sigue sin haber gradle")
+              print("Archivos en android/app:", list(pathlib.Path("android/app").iterdir()) if pathlib.Path("android/app").exists() else "no existe android/app")
+              raise SystemExit(1)
+          print("Usando gradle:", gradle)
           t = gradle.read_text()
           t = re.sub(r'applicationId\s*=?\s*"[^"]*"', 'applicationId = "py.catalogo.ventas.app"' if is_kts else 'applicationId "py.catalogo.ventas.app"', t)
           if "signingConfigs" not in t:
