@@ -19,37 +19,38 @@ jobs:
           node-version: '20'
       - name: Preparar Catalogo
         run: |
-          echo "VERSION 2 - CATALOGO"
-          echo "=== QUE HAY EN catalogo-apk ==="
+          echo "VERSION 3 - CATALOGO"
           ls -la catalogo-apk/
-          find catalogo-apk -maxdepth 3 -type d | head -n 30
-          echo "=== DONDE ESTA index.html ==="
-          find catalogo-apk -name "index.html" -not -path "*/android/*" -not -path "*/node_modules/*"
-          # Buscar la carpeta real del proyecto
-          INDEX=$(find catalogo-apk -name "index.html" -not -path "*/android/*" -not -path "*/node_modules/*" | head -n 1)
-          echo "Index encontrado: $INDEX"
-          PROJ_DIR=$(dirname "$INDEX")
-          echo "Carpeta del proyecto: $PROJ_DIR"
-          # Si el index esta en una subcarpeta, copiar TODO esa carpeta a www
-          mkdir -p catalogo-apk/www
-          if [ "$PROJ_DIR" != "catalogo-apk/www" ] && [ "$PROJ_DIR" != "catalogo-apk" ]; then
-            echo "Copiando TODO de $PROJ_DIR a www"
-            cp -r "$PROJ_DIR"/. catalogo-apk/www/
-          elif [ "$PROJ_DIR" = "catalogo-apk" ]; then
-            echo "Copiando TODO de catalogo-apk a www (sin borrar www)"
-            # copiar todo menos www y android
-            for f in catalogo-apk/*; do
-              case "$f" in
-                *www|*android) echo "saltar $f";;
-                *) cp -r "$f" catalogo-apk/www/ ;;
-              esac
-            done
-          fi
-          echo "=== QUE QUEDO EN www ==="
-          ls -la catalogo-apk/www/
-          echo "=== VERIFICAR index ==="
+          python3 - << 'PY'
+          import pathlib, shutil, os
+          src = pathlib.Path("catalogo-apk")
+          www = src / "www"
+          if www.exists():
+              shutil.rmtree(www)
+          www.mkdir()
+          # Copiar TODO menos android, www, .github
+          for item in src.iterdir():
+              if item.name in ("android", "www", ".github"):
+                  continue
+              if item.is_dir():
+                  shutil.copytree(item, www / item.name)
+              else:
+                  shutil.copy2(item, www / item.name)
+          print("Copiado a www:")
+          for f in sorted(www.iterdir()):
+              print(" -", f.name)
+          # Si no hay index.html, usar plataforma.html como index
+          if not (www / "index.html").exists():
+              if (www / "plataforma.html").exists():
+                  shutil.copy2(www / "plataforma.html", www / "index.html")
+                  print("plataforma.html -> index.html OK")
+              else:
+                  (www / "index.html").write_text("<h1>Catalogo de Ventas</h1>")
+                  print("No habia entrada, se creo index basico")
+          else:
+              print("index.html ya existe OK")
+          PY
           ls -lh catalogo-apk/www/index.html
-          head -n 20 catalogo-apk/www/index.html
           cd catalogo-apk
           echo '{"appId":"py.catalogo.ventas.app","appName":"Catalogo de Ventas","webDir":"www","server":{"androidScheme":"https"}}' > capacitor.config.json
           cat capacitor.config.json
